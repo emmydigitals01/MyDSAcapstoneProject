@@ -200,3 +200,15 @@ The Definition of done in [user-stories.md](user-stories.md) applies to every st
   to replace checkout content safely, disable payment after a hold expires, and keep
   every label tied to a form control. Those checkout and expiry details were corrected
   before validation.
+
+# AI Log - Build 7
+
+- **Prompt:** Build login and roles with scrypt password hashing, HS256 bearer tokens,
+  server-side authorization, real fetch-based frontend pages, and Build 7 tests.
+- **What came back:** Added password and token libraries, auth service and routes,
+  bearer guards, repository user support, protected booking and organizer operations,
+  login, tickets and organizer pages, and a connected fetch API.
+- **What was wrong (or changed during review):** Existing Build 4 HTTP tests still
+  sent `x-user-id` headers, so they were updated to signup and use bearer tokens.
+  The first review also caught a test fixture reference mismatch and configuration
+  shape compatibility, which were corrected before final validation.

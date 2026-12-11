@@ -6,11 +6,39 @@ export class SQLiteRepository {
     this.database = database;
   }
 
+  async createUser(user) {
+    this.database
+      .prepare(
+        `INSERT INTO users (id, name, email, password_hash, role)
+         VALUES (?, ?, ?, ?, ?)`,
+      )
+      .run(user.id, user.name ?? user.email, user.email, user.passwordHash, user.role);
+    return this.getUser(user.id);
+  }
+
+  async getUser(userId) {
+    const row = this.database
+      .prepare(
+        `SELECT id, name, email, password_hash, role FROM users WHERE id = ?`,
+      )
+      .get(userId);
+    return row ? this.#mapUser(row) : null;
+  }
+
+  async getUserByEmail(email) {
+    const row = this.database
+      .prepare(
+        `SELECT id, name, email, password_hash, role FROM users WHERE lower(email) = lower(?)`,
+      )
+      .get(email);
+    return row ? this.#mapUser(row) : null;
+  }
+
   async createEvent(event) {
     this.database
       .prepare(
-        `INSERT INTO events (id, title, city, venue, date, published)
-         VALUES (?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO events (id, title, city, venue, date, published, organizer_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         event.id,
@@ -19,6 +47,7 @@ export class SQLiteRepository {
         event.venue,
         event.date,
         event.published ? 1 : 0,
+        event.organizerId ?? event.ownerId ?? null,
       );
     return this.getEvent(event.id);
   }
@@ -26,11 +55,11 @@ export class SQLiteRepository {
   async getEvent(eventId) {
     const row = this.database
       .prepare(
-        `SELECT id, title, city, venue, date, published
+        `SELECT id, title, city, venue, date, published, organizer_id
          FROM events WHERE id = ?`,
       )
       .get(eventId);
-    return row ? { ...row, published: row.published === 1 } : null;
+    return row ? this.#mapEvent(row) : null;
   }
 
   async findEventById(eventId) {
@@ -40,18 +69,18 @@ export class SQLiteRepository {
   async listEvents() {
     return this.database
       .prepare(
-        `SELECT id, title, city, venue, date, published
+        `SELECT id, title, city, venue, date, published, organizer_id
          FROM events ORDER BY rowid`,
       )
       .all()
-      .map((row) => ({ ...row, published: row.published === 1 }));
+      .map((row) => this.#mapEvent(row));
   }
 
   async updateEvent(event) {
     const result = this.database
       .prepare(
         `UPDATE events
-         SET title = ?, city = ?, venue = ?, date = ?, published = ?
+         SET title = ?, city = ?, venue = ?, date = ?, published = ?, organizer_id = ?
          WHERE id = ?`,
       )
       .run(
@@ -60,6 +89,7 @@ export class SQLiteRepository {
         event.venue,
         event.date,
         event.published ? 1 : 0,
+        event.organizerId ?? event.ownerId ?? null,
         event.id,
       );
     return Number(result.changes) === 0 ? null : this.getEvent(event.id);
@@ -186,6 +216,16 @@ export class SQLiteRepository {
       .map((row) => this.#mapBooking(row));
   }
 
+  async listBookingsByUser(userId) {
+    return this.database
+      .prepare(
+        `SELECT id, reference, event_id, tier_id, user_id, quantity, total_cents, status
+         FROM bookings WHERE user_id = ? ORDER BY rowid`,
+      )
+      .all(userId)
+      .map((row) => this.#mapBooking(row));
+  }
+
   async updateBooking(booking) {
     const result = this.database
       .prepare(
@@ -210,6 +250,29 @@ export class SQLiteRepository {
 
   async clear() {
     this.database.exec("DELETE FROM bookings; DELETE FROM ticket_tiers; DELETE FROM events; DELETE FROM users;");
+  }
+
+  #mapUser(row) {
+    return {
+      id: row.id,
+      name: row.name,
+      email: row.email,
+      passwordHash: row.password_hash,
+      role: row.role,
+    };
+  }
+
+  #mapEvent(row) {
+    return {
+      id: row.id,
+      title: row.title,
+      city: row.city,
+      venue: row.venue,
+      date: row.date,
+      published: row.published === 1,
+      organizerId: row.organizer_id,
+      ownerId: row.organizer_id,
+    };
   }
 
   #mapTier(row) {

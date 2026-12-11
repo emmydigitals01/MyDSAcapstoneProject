@@ -12,6 +12,8 @@ import {
 } from "../services/bookingService.js";
 import { MockPaymentGateway } from "../lib/mockPaymentGateway.js";
 import { registerApiRoutes } from "./apiRoutes.js";
+import { createAuthService } from "../services/authService.js";
+import { registerAuthRoutes } from "../routes/auth.js";
 
 const MIME_TYPES = Object.freeze({
   ".html": "text/html; charset=utf-8",
@@ -83,6 +85,9 @@ export function createApp(options = {}) {
       options.bookingService ??
       createBookingService(repository, paymentGateway);
     registerApiRoutes(router, eventService, bookingService);
+    const authService =
+      options.authService ?? createAuthService(repository);
+    registerAuthRoutes(router, authService, repository);
   }
 
   return http.createServer(async (req, res) => {
@@ -157,6 +162,9 @@ export function createApp(options = {}) {
           INVALID_TRANSITION: 409,
           PAYMENT_DECLINED: 402,
           FORBIDDEN: 403,
+          UNAUTHENTICATED: 401,
+          INVALID_CREDENTIALS: 401,
+          EMAIL_TAKEN: 409,
         };
         const statusCode = statusByCode[error.code] ?? 400;
         sendError(res, statusCode, error.code, error.message);

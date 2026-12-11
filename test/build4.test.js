@@ -47,18 +47,32 @@ function request(port, options = {}) {
   });
 }
 
-function jsonHeaders(userId) {
+function bearer(token) {
   return {
     "Content-Type": "application/json",
-    "x-user-id": userId,
+    Authorization: `Bearer ${token}`,
   };
 }
 
+async function signup(port, email, role) {
+  const response = await request(port, {
+    method: "POST",
+    path: "/api/auth/signup",
+    headers: { "Content-Type": "application/json" },
+    body: { email, password: "password1", role },
+  });
+  assert.equal(response.statusCode, 201);
+  return JSON.parse(response.body).token;
+}
+
 async function createPublishedEvent(port) {
+  const organizerToken = await signup(port, `organizer-${Date.now()}-${Math.random()}@example.com`, "organizer");
+  const attendeeToken = await signup(port, `attendee-${Date.now()}-${Math.random()}@example.com`, "attendee");
+  const otherAttendeeToken = await signup(port, `other-${Date.now()}-${Math.random()}@example.com`, "attendee");
   const created = await request(port, {
     method: "POST",
     path: "/api/events",
-    headers: jsonHeaders("organizer-1"),
+    headers: bearer(organizerToken),
     body: {
       title: "Lagos Tech Meetup",
       city: "Lagos",
@@ -72,7 +86,7 @@ async function createPublishedEvent(port) {
   const tierResponse = await request(port, {
     method: "POST",
     path: `/api/events/${event.id}/tiers`,
-    headers: jsonHeaders("organizer-1"),
+    headers: bearer(organizerToken),
     body: { name: "General", priceCents: 500000, capacity: 3 },
   });
   assert.equal(tierResponse.statusCode, 201);
@@ -81,11 +95,11 @@ async function createPublishedEvent(port) {
   const published = await request(port, {
     method: "POST",
     path: `/api/events/${event.id}/publish`,
-    headers: jsonHeaders("organizer-1"),
+    headers: bearer(organizerToken),
   });
   assert.equal(published.statusCode, 200);
 
-  return { event, tier };
+  return { event, tier, organizerToken, attendeeToken, otherAttendeeToken };
 }
 
 test("REST flow creates, publishes, searches, books and pays", async () => {
@@ -96,7 +110,7 @@ test("REST flow creates, publishes, searches, books and pays", async () => {
   const port = await listen(server);
 
   try {
-    const { event, tier } = await createPublishedEvent(port);
+    const { event, tier, attendeeToken, otherAttendeeToken } = await createPublishedEvent(port);
 
     const search = await request(port, {
       path: "/api/events?q=tech&city=lagos&maxPriceCents=500000&sort=price",
@@ -107,7 +121,7 @@ test("REST flow creates, publishes, searches, books and pays", async () => {
     const bookingResponse = await request(port, {
       method: "POST",
       path: "/api/bookings",
-      headers: jsonHeaders("attendee-1"),
+      headers: bearer(attendeeToken),
       body: { eventId: event.id, tierId: tier.id, quantity: 2 },
     });
     assert.equal(bookingResponse.statusCode, 201);
@@ -118,7 +132,7 @@ test("REST flow creates, publishes, searches, books and pays", async () => {
     const wrongOwner = await request(port, {
       method: "POST",
       path: `/api/bookings/${booking.reference}/pay`,
-      headers: jsonHeaders("attendee-2"),
+      headers: bearer(otherAttendeeToken),
       body: {},
     });
     assert.equal(wrongOwner.statusCode, 403);
@@ -126,7 +140,7 @@ test("REST flow creates, publishes, searches, books and pays", async () => {
     const decline = await request(port, {
       method: "POST",
       path: `/api/bookings/${booking.reference}/pay`,
-      headers: jsonHeaders("attendee-1"),
+      headers: bearer(attendeeToken),
       body: { card: "declined" },
     });
     assert.equal(decline.statusCode, 402);
@@ -138,7 +152,7 @@ test("REST flow creates, publishes, searches, books and pays", async () => {
     const paid = await request(port, {
       method: "POST",
       path: `/api/bookings/${booking.reference}/pay`,
-      headers: jsonHeaders("attendee-1"),
+      headers: bearer(attendeeToken),
       body: {},
     });
     assert.equal(paid.statusCode, 200);
@@ -147,7 +161,7 @@ test("REST flow creates, publishes, searches, books and pays", async () => {
     const repeat = await request(port, {
       method: "POST",
       path: `/api/bookings/${booking.reference}/pay`,
-      headers: jsonHeaders("attendee-1"),
+      headers: bearer(attendeeToken),
       body: {},
     });
     assert.equal(repeat.statusCode, 409);
@@ -165,11 +179,11 @@ test("a pending booking can be cancelled by its owner and restores seats", async
   const port = await listen(server);
 
   try {
-    const { event, tier } = await createPublishedEvent(port);
+    const { event, tier, attendeeToken } = await createPublishedEvent(port);
     const bookingResponse = await request(port, {
       method: "POST",
       path: "/api/bookings",
-      headers: jsonHeaders("attendee-1"),
+      headers: bearer(attendeeToken),
       body: { eventId: event.id, tierId: tier.id, quantity: 2 },
     });
     const booking = JSON.parse(bookingResponse.body);
@@ -177,7 +191,7 @@ test("a pending booking can be cancelled by its owner and restores seats", async
     const cancelled = await request(port, {
       method: "POST",
       path: `/api/bookings/${booking.reference}/cancel`,
-      headers: jsonHeaders("attendee-1"),
+      headers: bearer(attendeeToken),
     });
     assert.equal(cancelled.statusCode, 200);
     assert.equal(JSON.parse(cancelled.body).status, "cancelled");
@@ -186,7 +200,7 @@ test("a pending booking can be cancelled by its owner and restores seats", async
     const payCancelled = await request(port, {
       method: "POST",
       path: `/api/bookings/${booking.reference}/pay`,
-      headers: jsonHeaders("attendee-1"),
+      headers: bearer(attendeeToken),
       body: {},
     });
     assert.equal(payCancelled.statusCode, 409);
@@ -199,19 +213,20 @@ test("API validation, sold out, and unknown event errors use DomainError JSON sh
   const server = createApp();
   const port = await listen(server);
   try {
+    const organizerToken = await signup(port, `organizer-${Date.now()}-${Math.random()}@example.com`, "organizer");
     const missingHeader = await request(port, {
       method: "POST",
       path: "/api/events",
       headers: { "Content-Type": "application/json" },
       body: {},
     });
-    assert.equal(missingHeader.statusCode, 400);
-    assert.equal(JSON.parse(missingHeader.body).error.code, "VALIDATION");
+    assert.equal(missingHeader.statusCode, 401);
+    assert.equal(JSON.parse(missingHeader.body).error.code, "UNAUTHENTICATED");
 
     const badJson = await request(port, {
       method: "POST",
       path: "/api/events",
-      headers: jsonHeaders("organizer-1"),
+      headers: bearer(organizerToken),
       body: "{bad",
     });
     assert.equal(badJson.statusCode, 400);

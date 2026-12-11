@@ -3,6 +3,24 @@ export class MemoryRepository {
     this.events = new Map();
     this.tiers = new Map();
     this.bookings = new Map();
+    this.users = new Map();
+  }
+
+  async createUser(user) {
+    this.users.set(user.id, structuredClone(user));
+    return this.getUser(user.id);
+  }
+
+  async getUser(userId) {
+    const user = this.users.get(userId);
+    return user ? structuredClone(user) : null;
+  }
+
+  async getUserByEmail(email) {
+    for (const user of this.users.values()) {
+      if (user.email?.toLowerCase() === email.toLowerCase()) return structuredClone(user);
+    }
+    return null;
   }
 
   async createEvent(event) {
@@ -88,6 +106,12 @@ export class MemoryRepository {
     return [...this.bookings.values()].map((booking) => structuredClone(booking));
   }
 
+  async listBookingsByUser(userId) {
+    return [...this.bookings.values()]
+      .filter((booking) => booking.userId === userId)
+      .map((booking) => structuredClone(booking));
+  }
+
   async updateBooking(booking) {
     if (!this.bookings.has(booking.reference)) return null;
     this.bookings.set(booking.reference, structuredClone(booking));
@@ -98,6 +122,7 @@ export class MemoryRepository {
     this.events.clear();
     this.tiers.clear();
     this.bookings.clear();
+    this.users.clear();
   }
 }
 

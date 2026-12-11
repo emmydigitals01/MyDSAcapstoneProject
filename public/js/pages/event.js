@@ -77,6 +77,7 @@ async function startCheckout(event, tier, quantityControl) {
       tierId: tier.id,
       quantity,
     });
+    booking.expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
     renderCheckout(booking, event, tier);
   } catch (error) {
     setMessage(existingMessage, error.message, true);

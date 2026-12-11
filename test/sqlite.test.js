@@ -165,13 +165,26 @@ test("the HTTP server uses SQLite so published event data survives a restart", a
   let server = startServer(options);
   try {
     const port = await listen(server);
+    const signup = await request(port, {
+      method: "POST",
+      path: "/api/auth/signup",
+      headers: { "Content-Type": "application/json" },
+      body: {
+        email: "restart-organizer@example.com",
+        password: "password1",
+        role: "organizer",
+      },
+    });
+    assert.equal(signup.statusCode, 201);
+    const token = JSON.parse(signup.body).token;
+    const authHeaders = {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${token}`,
+    };
     const created = await request(port, {
       method: "POST",
       path: "/api/events",
-      headers: {
-        "Content-Type": "application/json",
-        "x-user-id": "organizer-1",
-      },
+      headers: authHeaders,
       body: {
         title: "Restart Proof",
         city: "Lagos",
@@ -185,17 +198,14 @@ test("the HTTP server uses SQLite so published event data survives a restart", a
     const tierResponse = await request(port, {
       method: "POST",
       path: `/api/events/${event.id}/tiers`,
-      headers: {
-        "Content-Type": "application/json",
-        "x-user-id": "organizer-1",
-      },
+      headers: authHeaders,
       body: { name: "General", priceCents: 500, capacity: 2 },
     });
     assert.equal(tierResponse.statusCode, 201);
     const published = await request(port, {
       method: "POST",
       path: `/api/events/${event.id}/publish`,
-      headers: { "x-user-id": "organizer-1" },
+      headers: authHeaders,
     });
     assert.equal(published.statusCode, 200);
     await close(server);

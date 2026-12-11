@@ -3,6 +3,9 @@ PRAGMA foreign_keys = ON;
 CREATE TABLE IF NOT EXISTS users (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL CHECK (length(trim(name)) > 0),
+  email TEXT,
+  password_hash TEXT,
+  role TEXT CHECK (role IN ('attendee', 'organizer', 'staff')),
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 

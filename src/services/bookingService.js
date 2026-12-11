@@ -84,7 +84,7 @@ export async function cancelBooking(repository, reference, userId) {
   const booking = await repository.getBooking(reference);
   if (!booking) throw new DomainError(`Booking ${reference} was not found`, "NOT_FOUND");
   if (booking.userId !== userId) {
-    throw new DomainError("Only the booking owner may cancel this booking", "FORBIDDEN");
+    throw new DomainError(`Booking ${reference} was not found`, "NOT_FOUND");
   }
 
   if (booking.status !== "pending") {
@@ -104,6 +104,24 @@ export async function cancelBooking(repository, reference, userId) {
   return repository.updateBooking(booking);
 }
 
+export async function getBookingForUser(repository, reference, userId) {
+  reference = requireText(reference, "reference");
+  const booking = await repository.getBooking(reference);
+  if (!booking || booking.userId !== userId) {
+    throw new DomainError(`Booking ${reference} was not found`, "NOT_FOUND");
+  }
+  return booking;
+}
+
+export async function listBookingsForUser(repository, userId) {
+  userId = requireText(userId, "userId");
+  if (typeof repository.listBookingsByUser === "function") {
+    return repository.listBookingsByUser(userId);
+  }
+  const bookings = await repository.listBookings();
+  return bookings.filter((booking) => booking.userId === userId);
+}
+
 export function createBookingService(repository, paymentGateway) {
   return {
     bookTickets: (input) => bookTickets(repository, input),
@@ -111,5 +129,9 @@ export function createBookingService(repository, paymentGateway) {
       payBooking(repository, paymentGateway, reference, userId, options),
     cancelBooking: (reference, userId) =>
       cancelBooking(repository, reference, userId),
+    getBookingForUser: (reference, userId) =>
+      getBookingForUser(repository, reference, userId),
+    listBookingsForUser: (userId) =>
+      listBookingsForUser(repository, userId),
   };
 }

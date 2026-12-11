@@ -15,7 +15,13 @@ body { margin: 0; }
   background: #fff;
   border-bottom: 1px solid var(--border);
   padding: 1rem 5%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
 }
+
+.nav-links { display: flex; gap: 1rem; }
+.nav-links a { color: var(--green); font-weight: 700; }
 
 .brand {
   color: var(--green);
@@ -106,10 +112,19 @@ input, select {
 
 .checkout form { display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 1rem; }
 .hold { font-weight: 800; color: #8a5a00; }
+.narrow { max-width: 560px; }
+.panel { border: 1px solid var(--border); border-radius: 12px; background: #fff; padding: 1.25rem; margin-bottom: 1rem; }
+.actions { display: flex; gap: 0.75rem; flex-wrap: wrap; }
+.secondary { background: #4d6356; }
+.grid-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+.grid-form .button { align-self: end; }
 
 @media (max-width: 760px) {
   .filters { grid-template-columns: 1fr 1fr; }
   .event-grid { grid-template-columns: 1fr; }
   .tier { grid-template-columns: 1fr; align-items: start; }
   .checkout form { grid-template-columns: 1fr; }
+  .grid-form { grid-template-columns: 1fr; }
+  .site-header { align-items: flex-start; gap: 0.75rem; }
+  .nav-links { flex-wrap: wrap; justify-content: flex-end; }
 }
