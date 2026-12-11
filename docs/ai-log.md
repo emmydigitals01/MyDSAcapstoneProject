@@ -188,3 +188,15 @@ The Definition of done in [user-stories.md](user-stories.md) applies to every st
   service to rely on its result, and added `test/oversell.test.js`.
 - **What was wrong (or changed during review):** The atomic update and concurrency test
   passed; the demo now reports one success and 49 `SOLD_OUT` results.
+
+# AI Log - Build 6
+
+- **Prompt:** Build the Build 6 plain HTML, CSS and JavaScript frontend on mock data,
+  including search, filters, sorting, event tiers, quantity limits, checkout countdown,
+  sold-out states and declined mock-card retries.
+- **What came back:** Added the two website pages, DOM helper, mock API and data,
+  page modules, responsive styles, and focused Build 6 tests.
+- **What was wrong (or changed during review):** The initial event-page draft needed
+  to replace checkout content safely, disable payment after a hold expires, and keep
+  every label tied to a form control. Those checkout and expiry details were corrected
+  before validation.
