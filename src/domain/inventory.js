@@ -2,6 +2,45 @@ import { DomainError } from "./errors.js";
 import { newId, newReference } from "./ids.js";
 import { Queue } from "./waitlistQueue.js";
 
+function requireISODate(value, field) {
+  if (typeof value !== "string" || value.trim() === "") {
+    throw new DomainError(`${field} must be a valid ISO date`, "VALIDATION");
+  }
+
+  const dateOnly = /^\d{4}-\d{2}-\d{2}$/;
+  if (dateOnly.test(value)) {
+    const [year, month, day] = value.split("-").map(Number);
+    const date = new Date(Date.UTC(year, month - 1, day));
+    if (
+      date.getUTCFullYear() !== year ||
+      date.getUTCMonth() !== month - 1 ||
+      date.getUTCDate() !== day
+    ) {
+      throw new DomainError(`${field} must be a valid ISO date`, "VALIDATION");
+    }
+    return value;
+  }
+
+  const iso = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?(Z|[+-]\d{2}:\d{2})?$/i;
+  const match = iso.exec(value);
+  if (!match || !Number.isFinite(Date.parse(value))) {
+    throw new DomainError(`${field} must be a valid ISO date`, "VALIDATION");
+  }
+  const [year, month, day] = match[1].split("-").map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (
+    date.getUTCFullYear() !== year ||
+    date.getUTCMonth() !== month - 1 ||
+    date.getUTCDate() !== day ||
+    Number(match[2]) > 23 ||
+    Number(match[3]) > 59 ||
+    (match[4] !== undefined && Number(match[4]) > 59)
+  ) {
+    throw new DomainError(`${field} must be a valid ISO date`, "VALIDATION");
+  }
+  return value;
+}
+
 // This module is the event-ticket domain core. It stores events, tiers,
 // bookings, and waitlists only in memory.
 
@@ -88,6 +127,10 @@ export function createStore() {
     typeof input === "object" && input !== null
       ? joinWaitlist(store, input)
       : joinWaitlist(store, input, tierId, attendeeName);
+  store.publishEvent = (eventId) => publishEvent(store, eventId);
+  store.unpublishEvent = (eventId) => unpublishEvent(store, eventId);
+  store.listEventSummaries = (options) =>
+    listEventSummaries(store, options);
 
   return store;
 }
@@ -108,7 +151,7 @@ export function createEvent(store, input = {}) {
   const title = requireText(data.title, "title");
   const city = requireText(data.city, "city");
   const venue = requireText(data.venue, "venue");
-  const date = requireText(data.date, "date");
+  const date = requireISODate(requireText(data.date, "date"), "date");
   const id = data.id === undefined ? newId() : requireText(data.id, "id");
 
   // Reject duplicate event IDs instead of silently replacing an event.
@@ -122,6 +165,7 @@ export function createEvent(store, input = {}) {
     city,
     venue,
     date,
+    published: false,
     tiers: new Map(),
   };
   store.events.set(id, event);
@@ -295,4 +339,68 @@ export function joinWaitlist(store, eventIdOrInput, tierId, attendeeName) {
   const entry = { id: newId(), attendeeName: attendee, tierId, eventId };
   tier.waitlist.enqueue(entry);
   return entry;
+}
+
+export function publishEvent(store, eventId) {
+  assertStore(store);
+  eventId = requireText(eventId, "eventId");
+  const event = getEvent(store, eventId);
+
+  if (event.tiers.size === 0) {
+    throw new DomainError(
+      "An event without ticket tiers cannot be published",
+      "INVALID_STATE",
+    );
+  }
+
+  event.published = true;
+  return event;
+}
+
+export function unpublishEvent(store, eventId) {
+  assertStore(store);
+  eventId = requireText(eventId, "eventId");
+  const event = getEvent(store, eventId);
+  event.published = false;
+  return event;
+}
+
+export function listEventSummaries(store, options = {}) {
+  assertStore(store);
+  const publishedOnly =
+    options !== null &&
+    typeof options === "object" &&
+    options.publishedOnly !== undefined
+      ? options.publishedOnly
+      : true;
+
+  const summaries = [];
+  for (const event of store.events.values()) {
+    if (publishedOnly && event.published !== true) {
+      continue;
+    }
+
+    const tiers = [];
+    for (const tier of event.tiers.values()) {
+      tiers.push({
+        id: tier.id,
+        eventId: tier.eventId,
+        name: tier.name,
+        priceCents: tier.priceCents,
+        capacity: tier.capacity,
+        seatsLeft: tier.seatsLeft,
+      });
+    }
+
+    summaries.push({
+      id: event.id,
+      title: event.title,
+      city: event.city,
+      venue: event.venue,
+      date: event.date,
+      published: event.published === true,
+      tiers,
+    });
+  }
+  return summaries;
 }

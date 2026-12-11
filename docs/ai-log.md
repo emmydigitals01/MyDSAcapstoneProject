@@ -53,3 +53,16 @@ explain all you do as you do them
 - **What I asked: Requested detailed line by line explanation of each created file**
 - **What came back: Clear explanation of each line of code and it's purpose in the full picture**
 - **What was wrong (or "nothing"): nothing went wrong**
+
+
+
+# AI Log - Build 2
+
+- **Prompt:** Build 2: add merge sort, event publishing and summaries, pure search/filter/sort
+  functions, comprehensive node:test coverage for S02-S06, and an npm test script.
+- **What came back:** Added a stable merge sort, publication state and summary listing,
+  pure event search functions, Build 2 tests, and a demo publication step.
+- **What was wrong (or changed during review):** The initial implementation needed
+  strict real-date validation, date-only "to" end-of-day handling, tie-breaking
+  after primary search sorts, and explicit draft/Published summary behavior.
+

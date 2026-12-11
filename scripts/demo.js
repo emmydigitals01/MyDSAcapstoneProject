@@ -6,6 +6,7 @@ import {
   cancelBooking,
   findBookingByReference,
   joinWaitlist,
+  publishEvent,
 } from "../src/domain/inventory.js";
 import { DomainError } from "../src/domain/errors.js";
 
@@ -24,6 +25,7 @@ const tier = addTier(store, event.id, {
   priceCents: 12500,
   capacity: 3,
 });
+publishEvent(store, event.id);
 
 // Ada initially books two seats.
 const ada = bookTickets(store, {
