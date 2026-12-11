@@ -169,3 +169,22 @@ The Definition of done in [user-stories.md](user-stories.md) applies to every st
   domain search/sorting/state rules, registered all Build 4 routes, and added API curl
   examples and real-server tests.
 - **What was wrong (or changed during review):** Nothing 
+
+# AI Log - Build 5
+
+- **Prompt:** Add SQLite schema and connection, a persistent repository matching the
+  memory repository, an idempotent seed script, and a 50-request oversell reproduction.
+- **What came back:** Added parameterized SQLite repository operations, server wiring to a
+  persistent database, seed and oversell scripts, and persistence/constraint tests.
+- **What was wrong (or changed during review):** This is the reproduction stage from
+  Build 5 Prompt 1. The booking race is intentionally not fixed yet; the demo shows
+  50 accepted bookings for one remaining seat.
+
+## Prompt 2: fix overselling
+
+- **Prompt:** Reserve seats with one conditional atomic SQLite update, reject attempts
+  with no changed rows as `SOLD_OUT`, and add a 50-request concurrency test.
+- **What came back:** Added `reserveTierSeats()` to the repositories, updated the booking
+  service to rely on its result, and added `test/oversell.test.js`.
+- **What was wrong (or changed during review):** The atomic update and concurrency test
+  passed; the demo now reports one success and 49 `SOLD_OUT` results.

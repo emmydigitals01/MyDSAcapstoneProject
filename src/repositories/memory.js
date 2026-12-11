@@ -55,6 +55,17 @@ export class MemoryRepository {
     return this.getTier(tier.id);
   }
 
+  async reserveTierSeats(tierId, quantity) {
+    const tier = this.tiers.get(tierId);
+    if (!tier || quantity > tier.seatsLeft) return 0;
+
+    const updatedTier = structuredClone(tier);
+    updatedTier.seatsLeft -= quantity;
+    updatedTier.sold = (updatedTier.sold ?? tier.capacity - tier.seatsLeft) + quantity;
+    this.tiers.set(tierId, updatedTier);
+    return 1;
+  }
+
   async createBooking(booking) {
     this.bookings.set(booking.reference, structuredClone(booking));
     return this.getBooking(booking.reference);

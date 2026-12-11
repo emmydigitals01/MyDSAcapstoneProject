@@ -38,12 +38,10 @@ export async function bookTickets(repository, input = {}) {
   if (!tier || tier.eventId !== eventId) {
     throw new DomainError(`Tier ${tierId} was not found`, "NOT_FOUND");
   }
-  if (quantity > tier.seatsLeft) {
-    throw new DomainError(`Only ${tier.seatsLeft} tickets remain`, "SOLD_OUT");
+  const reserved = await repository.reserveTierSeats(tierId, quantity);
+  if (reserved === 0) {
+    throw new DomainError("Not enough seats remain", "SOLD_OUT");
   }
-
-  tier.seatsLeft -= quantity;
-  await repository.updateTier(tier);
 
   const reference = await uniqueReference(repository);
   return repository.createBooking({
