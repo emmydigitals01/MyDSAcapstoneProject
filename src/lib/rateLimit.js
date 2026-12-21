@@ -1,6 +1,7 @@
 import { DomainError } from "../domain/errors.js";
 
 const DEFAULT_LIMITS = Object.freeze({
+  signup: Object.freeze({ maxRequests: 5, windowMs: 15 * 60 * 1000 }),
   login: Object.freeze({ maxRequests: 10, windowMs: 15 * 60 * 1000 }),
   checkin: Object.freeze({ maxRequests: 30, windowMs: 15 * 60 * 1000 }),
 });

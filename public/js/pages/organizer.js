@@ -2,6 +2,7 @@ import { addTier, createEvent, publishEvent, me } from "../api.js";
 import { getSessionUser, getToken } from "../session.js";
 
 const status = document.querySelector("#organizer-status");
+let activeWorkspaceId = null;
 
 async function requireOrganizer() {
   if (!getToken()) {
@@ -9,11 +10,17 @@ async function requireOrganizer() {
     return false;
   }
   try {
-    const user = await me();
-    if (user.role !== "organizer") {
-      status.textContent = "Organizer access is required.";
+    const profile = await me();
+    const membership = profile.workspaces.find((item) =>
+      item.workspaceId === profile.session.activeWorkspaceId &&
+      item.eventId === null &&
+      ["owner", "co_organizer"].includes(item.role),
+    );
+    if (!membership) {
+      status.textContent = "Workspace organizer access is required.";
       return false;
     }
+    activeWorkspaceId = membership.id;
     return true;
   } catch (error) {
     status.textContent = error.message;
@@ -32,6 +39,7 @@ document.querySelector("#event-form").addEventListener("submit", async (event) =
       city: data.get("city"),
       venue: data.get("venue"),
       date: data.get("date"),
+      workspaceId: activeWorkspaceId,
     });
     status.textContent = `Event created. Id: ${created.id}`;
     event.currentTarget.reset();

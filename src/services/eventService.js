@@ -84,6 +84,7 @@ export async function createEvent(repository, input = {}) {
     date,
     published: false,
     organizerId: input.organizerId ?? input.ownerId ?? null,
+    workspaceId: input.workspaceId ?? null,
   });
 }
 
@@ -161,12 +162,27 @@ export async function getPublishedEvent(repository, eventId) {
     throw new DomainError(`Event ${eventId} was not found`, "NOT_FOUND");
   }
   const tiers = await repository.listTiersByEvent(eventId);
-  return { ...event, tiers };
+  const { workspaceId: _workspaceId, ...publicEvent } = event;
+  return { ...publicEvent, tiers };
 }
 
 export async function searchEvents(repository, criteria = {}, sortBy = "date") {
   const summariesList = await summaries(repository, true);
   return sortEvents(filterEvents(summariesList, criteria), sortBy);
+}
+
+export async function listWorkspaceEvents(repository, workspaceId) {
+  if (typeof workspaceId !== "string" || workspaceId.trim() === "") {
+    throw new DomainError("workspaceId must be a non-empty string", "VALIDATION");
+  }
+  const events = await repository.listEvents();
+  const output = [];
+  for (const event of events) {
+    if (event.workspaceId !== workspaceId) continue;
+    const tiers = await repository.listTiersByEvent(event.id);
+    output.push({ ...event, tiers });
+  }
+  return output;
 }
 
 export function createEventService(repository) {
@@ -176,6 +192,7 @@ export function createEventService(repository) {
     publishEvent: (eventId, organizerId) => publishEvent(repository, eventId, organizerId),
     unpublishEvent: (eventId, organizerId) => unpublishEvent(repository, eventId, organizerId),
     listEventSummaries: (options) => listEventSummaries(repository, options),
+    listWorkspaceEvents: (workspaceId) => listWorkspaceEvents(repository, workspaceId),
     getEvent: (eventId) => getPublishedEvent(repository, eventId),
     searchEvents: (criteria, sortBy) => searchEvents(repository, criteria, sortBy),
   };

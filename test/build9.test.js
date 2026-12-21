@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import http from "node:http";
 
 import { createApp } from "../src/http/app.js";
-import { signToken } from "../src/lib/token.js";
 import { createRateLimiter } from "../src/lib/rateLimit.js";
 import {
   signTicketToken,
@@ -11,19 +10,22 @@ import {
 } from "../src/lib/ticketToken.js";
 import { createCheckinService } from "../src/services/checkinService.js";
 import { createEventService } from "../src/services/eventService.js";
+import { createAuthService } from "../src/services/authService.js";
 import { MemoryRepository } from "../src/repositories/memory.js";
 import { SQLiteRepository } from "../src/repositories/sqlite.js";
 import { openDatabase } from "../src/db/connection.js";
 
 const TICKET_SECRET = "ticket-test-secret-that-is-long-enough-123";
 
-async function createBooking(repository, status = "paid") {
+async function createBooking(repository, status = "paid", context = {}) {
   const events = createEventService(repository);
   const event = await events.createEvent({
     title: "Check-in Event",
     city: "Lagos",
     venue: "Hall",
     date: "2027-01-10",
+    organizerId: context.organizerId,
+    workspaceId: context.workspaceId,
   });
   const tier = await events.addTier(event.id, {
     name: "General",
@@ -37,7 +39,7 @@ async function createBooking(repository, status = "paid") {
     reference: "TICKET123",
     eventId: event.id,
     tierId: tier.id,
-    userId: "attendee-id",
+    userId: context.userId ?? "attendee-id",
     quantity: 1,
     totalCents: 500,
     status,
@@ -163,6 +165,25 @@ test("check-in admits a paid ticket once and reports the first use time on dupli
   );
 });
 
+test("the short booking ID admits the same paid ticket", async () => {
+  const repository = new MemoryRepository();
+  const { booking, event } = await createBooking(repository);
+  const clock = { now: () => Date.parse("2027-01-09T11:00:00.000Z") };
+  const service = createCheckinService(repository, {
+    secret: TICKET_SECRET,
+    clock,
+  });
+
+  const admitted = await service.checkIn({
+    code: booking.reference.toLowerCase(),
+    eventId: event.id,
+    staffId: "staff-short-id",
+  });
+  assert.equal(admitted.reference, booking.reference);
+  assert.equal(admitted.shortId, booking.reference);
+  assert.equal(admitted.status, "checked_in");
+});
+
 test("forged, cancelled, and wrong-event ticket codes are rejected", async () => {
   const repository = new MemoryRepository();
   const { booking, event } = await createBooking(repository, "cancelled");
@@ -227,18 +248,33 @@ test("SQLite atomically admits exactly one of two simultaneous scans", async () 
 
 test("check-in route enforces staff role, generates ticket QR, and sends security headers", async () => {
   const repository = new MemoryRepository();
-  const { booking, event } = await createBooking(repository);
+  const authService = createAuthService(repository);
+  const owner = await authService.signup({
+    username: "event-owner",
+    email: "owner@example.com",
+    password: "password1",
+  });
+  const attendee = await authService.signup({
+    username: "ticket-holder",
+    email: "attendee@example.com",
+    password: "password1",
+  });
+  const { booking, event } = await createBooking(repository, "paid", {
+    organizerId: owner.user.id,
+    workspaceId: owner.session.activeWorkspaceId,
+    userId: attendee.user.id,
+  });
   const server = createApp({
     repository,
+    authService,
     ticketTokenSecret: TICKET_SECRET,
   });
   const port = await listen(server);
   try {
-    const attendeeToken = signToken({ sub: booking.userId, role: "attendee" });
     const denied = await request(port, {
       method: "POST",
       path: "/api/checkin",
-      headers: bearer(attendeeToken),
+      headers: bearer(attendee.token),
       body: { code: "not-a-ticket", eventId: event.id },
     });
     assert.equal(denied.statusCode, 403);
@@ -246,19 +282,42 @@ test("check-in route enforces staff role, generates ticket QR, and sends securit
 
     const qr = await request(port, {
       path: `/api/bookings/${booking.reference}/ticket-qr`,
-      headers: { Authorization: `Bearer ${attendeeToken}` },
+      headers: { Authorization: `Bearer ${attendee.token}` },
     });
     assert.equal(qr.statusCode, 200);
     assert.match(qr.body.dataUrl, /^data:image\/png;base64,/);
 
+    const ownerActor = await authService.authenticateToken(owner.token);
+    const invitation = await authService.createInvitation(ownerActor, {
+      workspaceId: owner.session.activeWorkspaceId,
+      scope: "event",
+      eventId: event.id,
+      email: "gate-staff@example.com",
+      role: "staff",
+    });
+    const staff = await authService.signup({
+      username: "gate-staff",
+      email: "gate-staff@example.com",
+      password: "password1",
+      inviteToken: invitation.token,
+    });
+    const switched = await request(port, {
+      method: "POST",
+      path: "/api/auth/context",
+      headers: bearer(staff.token),
+      body: {
+        workspaceId: owner.session.activeWorkspaceId,
+        eventId: event.id,
+      },
+    });
+    assert.equal(switched.statusCode, 200);
     const code = await createCheckinService(repository, {
       secret: TICKET_SECRET,
     }).issueTicketCode(booking.reference, booking.userId);
-    const staffToken = signToken({ sub: "staff-id", role: "staff" });
     const admitted = await request(port, {
       method: "POST",
       path: "/api/checkin",
-      headers: bearer(staffToken),
+      headers: bearer(staff.token),
       body: { code, eventId: event.id },
     });
     assert.equal(admitted.statusCode, 200);
@@ -266,12 +325,30 @@ test("check-in route enforces staff role, generates ticket QR, and sends securit
     const duplicate = await request(port, {
       method: "POST",
       path: "/api/checkin",
-      headers: bearer(staffToken),
+      headers: bearer(staff.token),
       body: { code, eventId: event.id },
     });
     assert.equal(duplicate.statusCode, 409);
     assert.equal(duplicate.body.error.code, "DUPLICATE");
     assert.ok(duplicate.body.error.details.checkedInAt);
+
+    const ownerRoster = await request(port, {
+      path: `/api/events/${event.id}/attendees`,
+      headers: bearer(owner.token),
+    });
+    assert.equal(ownerRoster.statusCode, 200);
+    const [record] = ownerRoster.body;
+    assert.equal(record.reference, booking.reference);
+    assert.equal(record.shortId, booking.reference);
+    assert.equal(record.attendee.email, "attendee@example.com");
+    assert.equal(record.attendee.username, "ticket-holder");
+    assert.equal(record.status, "checked_in");
+
+    const staffRoster = await request(port, {
+      path: `/api/events/${event.id}/attendees`,
+      headers: bearer(staff.token),
+    });
+    assert.equal(staffRoster.statusCode, 403);
 
     const health = await request(port, { path: "/health" });
     assert.match(health.headers["content-security-policy"], /script-src 'self'/);
@@ -287,8 +364,16 @@ test("check-in route enforces staff role, generates ticket QR, and sends securit
 });
 
 test("login and check-in HTTP routes apply separate per-IP limits", async () => {
+  const repository = new MemoryRepository();
+  const authService = createAuthService(repository);
+  const attendee = await authService.signup({
+    username: "rate-user",
+    email: "rate-user@example.com",
+    password: "password1",
+  });
   const server = createApp({
-    repository: new MemoryRepository(),
+    repository,
+    authService,
     rateLimits: {
       login: { maxRequests: 1, windowMs: 60_000 },
       checkin: { maxRequests: 1, windowMs: 60_000 },
@@ -306,14 +391,13 @@ test("login and check-in HTTP routes apply separate per-IP limits", async () => 
     assert.equal((await loginAttempt()).statusCode, 401);
     assert.equal((await loginAttempt()).statusCode, 429);
 
-    const attendeeToken = signToken({ sub: "attendee-id", role: "attendee" });
     const scanAttempt = () => request(port, {
       method: "POST",
       path: "/api/checkin",
-      headers: bearer(attendeeToken),
+      headers: bearer(attendee.token),
       body: { code: "invalid", eventId: "event-id" },
     });
-    assert.equal((await scanAttempt()).statusCode, 403);
+    assert.equal((await scanAttempt()).statusCode, 404);
     const limited = await scanAttempt();
     assert.equal(limited.statusCode, 429);
     assert.equal(limited.body.error.code, "RATE_LIMITED");

@@ -1,0 +1,5 @@
+node_modules
+.git
+.env
+vite-project/node_modules
+vite-project/dist

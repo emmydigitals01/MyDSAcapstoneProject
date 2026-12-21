@@ -170,9 +170,9 @@ test("the HTTP server uses SQLite so published event data survives a restart", a
       path: "/api/auth/signup",
       headers: { "Content-Type": "application/json" },
       body: {
+        username: "restart-organizer",
         email: "restart-organizer@example.com",
         password: "password1",
-        role: "organizer",
       },
     });
     assert.equal(signup.statusCode, 201);
@@ -190,6 +190,7 @@ test("the HTTP server uses SQLite so published event data survives a restart", a
         city: "Lagos",
         venue: "Hall",
         date: "2026-12-05",
+        workspaceId: JSON.parse(signup.body).session.activeWorkspaceId,
       },
     });
     assert.equal(created.statusCode, 201);

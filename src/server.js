@@ -14,6 +14,10 @@ export function startServer(options = {}) {
 
   if (!server) {
     const appOptions = { ...options.appOptions };
+    if (options.publicDir || config.publicDir) {
+      appOptions.publicDir = options.publicDir ?? config.publicDir;
+      appOptions.spaFallback = true;
+    }
     if (!appOptions.repository) {
       database ??= openDatabase(options.databasePath);
       appOptions.repository = new SQLiteRepository(database);

@@ -55,18 +55,35 @@ test("password hashes use unique salts and verify constant-time safely", async (
   assert.equal(await verifyPassword("wrong-password", first), false);
 });
 
-test("signup, login, bad and expired tokens, wrong role, and booking privacy", async () => {
+test("safe signup, login, revoked tokens, scoped access, and booking privacy", async () => {
   const repository = new MemoryRepository();
   const authService = createAuthService(repository);
   const server = createApp({ repository, authService });
   const port = await listen(server);
 
   try {
+    const roleEscalation = await request(port, {
+      method: "POST",
+      path: "/api/auth/signup",
+      headers: { "Content-Type": "application/json" },
+      body: {
+        username: "organizer",
+        email: "Organizer@Example.com",
+        password: "password1",
+        role: "owner",
+      },
+    });
+    assert.equal(roleEscalation.statusCode, 400);
+
     const organizerSignup = await request(port, {
       method: "POST",
       path: "/api/auth/signup",
       headers: { "Content-Type": "application/json" },
-      body: { email: "Organizer@Example.com", password: "password1", role: "organizer" },
+      body: {
+        username: "organizer",
+        email: "Organizer@Example.com",
+        password: "password1",
+      },
     });
     assert.equal(organizerSignup.statusCode, 201);
     const organizer = organizerSignup.body;
@@ -75,7 +92,11 @@ test("signup, login, bad and expired tokens, wrong role, and booking privacy", a
       method: "POST",
       path: "/api/auth/signup",
       headers: { "Content-Type": "application/json" },
-      body: { email: "organizer@example.com", password: "password2", role: "organizer" },
+      body: {
+        username: "organizer-2",
+        email: "organizer@example.com",
+        password: "password2",
+      },
     });
     assert.equal(repeat.statusCode, 409);
     assert.equal(repeat.body.error.code, "EMAIL_TAKEN");
@@ -94,13 +115,15 @@ test("signup, login, bad and expired tokens, wrong role, and booking privacy", a
         path: "/api/auth/login",
         headers: { "Content-Type": "application/json" },
         body: {
-          email: password === "wrong-pass" ? "organizer@example.com" : "unknown@example.com",
+          identifier: password === "wrong-pass"
+            ? "organizer@example.com"
+            : "unknown@example.com",
           password,
         },
       });
       assert.equal(credentials.statusCode, 401);
       assert.equal(credentials.body.error.code, "INVALID_CREDENTIALS");
-      assert.equal(credentials.body.error.message, "Email or password is incorrect");
+      assert.equal(credentials.body.error.message, "Username/email or password is incorrect");
     }
 
     const badToken = await request(port, {
@@ -117,20 +140,34 @@ test("signup, login, bad and expired tokens, wrong role, and booking privacy", a
       method: "POST",
       path: "/api/auth/signup",
       headers: { "Content-Type": "application/json" },
-      body: { email: "attendee-a@example.com", password: "password1", role: "attendee" },
+      body: {
+        username: "attendee-a",
+        email: "attendee-a@example.com",
+        password: "password1",
+      },
     });
     const attendeeB = await request(port, {
       method: "POST",
       path: "/api/auth/signup",
       headers: { "Content-Type": "application/json" },
-      body: { email: "attendee-b@example.com", password: "password1", role: "attendee" },
+      body: {
+        username: "attendee-b",
+        email: "attendee-b@example.com",
+        password: "password1",
+      },
     });
 
     const wrongRole = await request(port, {
       method: "POST",
       path: "/api/events",
       headers: bearer(attendeeA.body.token),
-      body: { title: "No", city: "Lagos", venue: "Hall", date: "2026-12-05" },
+      body: {
+        title: "No",
+        city: "Lagos",
+        venue: "Hall",
+        date: "2026-12-05",
+        workspaceId: organizer.session.activeWorkspaceId,
+      },
     });
     assert.equal(wrongRole.statusCode, 403);
     assert.equal(wrongRole.body.error.code, "FORBIDDEN");
@@ -139,7 +176,13 @@ test("signup, login, bad and expired tokens, wrong role, and booking privacy", a
       method: "POST",
       path: "/api/events",
       headers: bearer(organizer.token),
-      body: { title: "Private Event", city: "Lagos", venue: "Hall", date: "2026-12-05" },
+      body: {
+        title: "Private Event",
+        city: "Lagos",
+        venue: "Hall",
+        date: "2026-12-05",
+        workspaceId: organizer.session.activeWorkspaceId,
+      },
     });
     assert.equal(created.statusCode, 201);
     const event = created.body;

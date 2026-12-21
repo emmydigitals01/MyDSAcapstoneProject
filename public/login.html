@@ -18,20 +18,16 @@
       <h1>Account</h1>
       <form id="auth-form" class="panel">
         <div class="field">
+          <label for="username">Username (for signup)</label>
+          <input id="username" name="username" autocomplete="username">
+        </div>
+        <div class="field">
           <label for="email">Email</label>
           <input id="email" name="email" type="email" autocomplete="email" required>
         </div>
         <div class="field">
           <label for="password">Password</label>
           <input id="password" name="password" type="password" minlength="8" autocomplete="current-password" required>
-        </div>
-        <div class="field">
-          <label for="role">Role for signup</label>
-          <select id="role" name="role">
-            <option value="attendee">Attendee</option>
-            <option value="organizer">Organizer</option>
-            <option value="staff">Staff</option>
-          </select>
         </div>
         <div class="actions">
           <button class="button" type="submit" name="action" value="login">Log in</button>

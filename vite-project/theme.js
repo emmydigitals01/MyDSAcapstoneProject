@@ -35,7 +35,7 @@ export const theme = createTheme({
         MuiButton: {
         
             defaultProps: {
-                    disabledElevation: true,
+                    disableElevation: true,
                 },
             styleOverrides: {
                 root: {

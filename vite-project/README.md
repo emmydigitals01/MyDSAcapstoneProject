@@ -1,16 +1,19 @@
-# React + Vite
+# Event Hub React client
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+## Development
 
-Currently, two official plugins are available:
+1. Start the Node API from the repository root with `npm start`.
+2. Copy `.env.example` to `.env` if the API is not listening on `http://localhost:3000`; set `API_PROXY_TARGET` to its origin.
+3. Run `npm install` and `npm run dev` in this directory.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+The Vite development server proxies `/api` requests to the configured backend. `VITE_API_BASE_URL` can be set for deployments where the API is served from a same-origin path or configured public base URL.
 
-## React Compiler
+## Account access
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+Public registration creates an attendee-capable account and its personal owner workspace. It does not accept a role field. Workspace and event collaborator access is granted through expiring, single-use invitation links. Sessions are short-lived bearer tokens and are revocable by signing out or revoking the active membership.
 
-## Expanding the Oxlint configuration
+Run `npm run lint` and `npm run build` before submitting changes.
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and Oxlint's TypeScript related rules in your project.
+## Production
+
+Build this app with `npm run build`, then start the Node API from the repository root with `PUBLIC_DIR=vite-project/dist`. The API will serve `index.html` for React routes and keep `/api` routes as JSON endpoints. Set `VITE_API_BASE_URL` only when the React client and API use different origins.

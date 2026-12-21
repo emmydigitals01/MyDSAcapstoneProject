@@ -1,26 +1,34 @@
 import { DomainError } from "../domain/errors.js";
-import { verifyToken } from "../lib/token.js";
 
-export function requireUser(req) {
-  const authorization = req.headers.authorization ?? req.headers.Authorization;
-  if (typeof authorization !== "string") {
-    throw new DomainError("Authentication is required", "UNAUTHENTICATED");
+export async function requireUser(req, authService) {
+  if (!authService?.requireAuthenticated) {
+    throw new TypeError("An authentication service is required");
   }
-  const match = /^Bearer\s+(.+)$/i.exec(authorization.trim());
-  if (!match) {
-    throw new DomainError("Authentication is required", "UNAUTHENTICATED");
-  }
-  const payload = verifyToken(match[1]);
-  if (!payload || typeof payload.sub !== "string" || typeof payload.role !== "string") {
-    throw new DomainError("Authentication is required", "UNAUTHENTICATED");
-  }
-  return { id: payload.sub, role: payload.role, email: payload.email };
+  return authService.requireAuthenticated(req);
 }
 
-export function requireRole(req, ...roles) {
-  const user = requireUser(req);
-  if (!roles.includes(user.role)) {
-    throw new DomainError("You do not have permission for this action", "FORBIDDEN");
+export async function requireWorkspaceRole(
+  actor,
+  authService,
+  workspaceId,
+  roles,
+) {
+  if (!Array.isArray(roles) || roles.length === 0) {
+    throw new TypeError("At least one workspace role is required");
   }
-  return user;
+  return authService.requireWorkspaceRole(actor, workspaceId, roles);
+}
+
+export async function requireEventRole(actor, authService, eventId, roles) {
+  if (!Array.isArray(roles) || roles.length === 0) {
+    throw new TypeError("At least one event role is required");
+  }
+  return authService.requireEventRole(actor, eventId, roles);
+}
+
+export function requireOwnerOrOrganizer(membership) {
+  if (!membership || !["owner", "co_organizer"].includes(membership.role)) {
+    throw new DomainError("Organizer access is required", "FORBIDDEN");
+  }
+  return membership;
 }

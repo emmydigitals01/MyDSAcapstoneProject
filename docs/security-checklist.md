@@ -12,4 +12,6 @@
   sniffing, and restrict referrer information.
 - [ ] Run the test suite with `npm test` locally and through the GitHub Actions
   workflow before merging.
+- [ ] Run `npm run lint:ui` and `npm run build:ui` before deployment.
+- [ ] Set `PUBLIC_DIR=vite-project/dist` only after building the React client.
 - [ ] Deploy behind HTTPS and rotate both signing secrets if either is exposed.

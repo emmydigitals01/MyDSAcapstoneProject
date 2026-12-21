@@ -13,7 +13,7 @@ form.addEventListener("submit", async (event) => {
     email: data.get("email"),
     password: data.get("password"),
   };
-  if (submitter?.value === "signup") input.role = data.get("role");
+  if (submitter?.value === "signup") input.username = data.get("username");
 
   try {
     const result = submitter?.value === "signup"
@@ -22,11 +22,7 @@ form.addEventListener("submit", async (event) => {
     setSession(result);
     status.textContent = "Signed in successfully.";
     window.setTimeout(() => {
-      window.location.href = result.user.role === "organizer"
-        ? "/organizer.html"
-        : result.user.role === "staff"
-          ? "/checkin.html"
-          : "/tickets.html";
+      window.location.href = "/tickets.html";
     }, 300);
   } catch (error) {
     status.textContent = error.message;

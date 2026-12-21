@@ -1,6 +1,7 @@
-import { checkInTicket } from "../api.js";
+import { changeActiveContext, checkInTicket } from "../api.js";
 
 const form = document.querySelector("#checkin-form");
+const workspaceId = document.querySelector("#workspace-id");
 const eventId = document.querySelector("#event-id");
 const code = document.querySelector("#ticket-code");
 const status = document.querySelector("#checkin-status");
@@ -26,6 +27,7 @@ form.addEventListener("submit", async (event) => {
   event.preventDefault();
   status.textContent = "Checking ticket...";
   try {
+    await changeActiveContext(workspaceId.value.trim(), eventId.value.trim());
     const result = await checkInTicket(code.value.trim(), eventId.value.trim());
     status.textContent = `Admitted booking ${result.reference} at ${result.checkedInAt}.`;
     status.className = "status";

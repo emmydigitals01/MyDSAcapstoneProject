@@ -111,6 +111,9 @@ export function createApp(options = {}) {
         clock: options.clock,
         waitlistService,
       });
+    const authService =
+      options.authService ??
+      createAuthService(repository, { clock: options.clock });
     registerApiRoutes(
       router,
       eventService,
@@ -118,9 +121,9 @@ export function createApp(options = {}) {
       waitlistService,
       checkinService,
       rateLimiter,
+      authService,
+      options.clock ?? systemClock,
     );
-    const authService =
-      options.authService ?? createAuthService(repository);
     registerAuthRoutes(router, authService, repository, rateLimiter);
   }
 
@@ -179,6 +182,19 @@ export function createApp(options = {}) {
         res.end(method === "HEAD" ? undefined : content);
       } catch (error) {
         if (error && error.code === "ENOENT" || error && error.code === "ENOTDIR") {
+          if (options.spaFallback && method === "GET") {
+            try {
+              const indexPath = path.resolve(publicDir, "index.html");
+              const indexContent = await fs.readFile(indexPath);
+              res.statusCode = 200;
+              res.setHeader("Content-Type", "text/html; charset=utf-8");
+              res.setHeader("Content-Length", indexContent.length);
+              res.end(indexContent);
+              return;
+            } catch {
+              // Fall through to the standard 404 response.
+            }
+          }
           sendError(res, 404, "NOT_FOUND", "File not found");
         } else {
           sendError(res, 404, "NOT_FOUND", "File not found");
@@ -209,6 +225,8 @@ export function createApp(options = {}) {
           UNAUTHENTICATED: 401,
           INVALID_CREDENTIALS: 401,
           EMAIL_TAKEN: 409,
+          USERNAME_TAKEN: 409,
+          INVITE_INVALID: 400,
         };
         const statusCode = statusByCode[error.code] ?? 400;
         sendError(res, statusCode, error.code, error.message, error.details);

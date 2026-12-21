@@ -1,7 +1,12 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 
 export function getTokenSecret(secret) {
-  return secret ?? process.env.TOKEN_SECRET ?? "development-only-token-secret";
+  const value = secret ?? process.env.TOKEN_SECRET;
+  if (typeof value === "string" && value.length > 0) return value;
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("TOKEN_SECRET must be configured in production");
+  }
+  return "development-only-token-secret";
 }
 
 function encode(value) {

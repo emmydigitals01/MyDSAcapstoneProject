@@ -90,6 +90,13 @@ export function me() {
   return request("/api/auth/me");
 }
 
+export function changeActiveContext(workspaceId, eventId = null) {
+  return request("/api/auth/context", {
+    method: "POST",
+    body: JSON.stringify({ workspaceId, eventId }),
+  });
+}
+
 export function createEvent(input) {
   return request("/api/events", { method: "POST", body: JSON.stringify(input) });
 }

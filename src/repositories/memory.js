@@ -4,6 +4,11 @@ export class MemoryRepository {
     this.tiers = new Map();
     this.bookings = new Map();
     this.users = new Map();
+    this.workspaces = new Map();
+    this.memberships = new Map();
+    this.sessions = new Map();
+    this.invites = new Map();
+    this.auditLogs = [];
     this.waitlistEntries = new Map();
     this.waitlistOffers = new Map();
   }
@@ -23,6 +28,315 @@ export class MemoryRepository {
       if (user.email?.toLowerCase() === email.toLowerCase()) return structuredClone(user);
     }
     return null;
+  }
+
+  async getUserByUsername(username) {
+    for (const user of this.users.values()) {
+      if (user.username?.toLowerCase() === username.toLowerCase()) {
+        return structuredClone(user);
+      }
+    }
+    return null;
+  }
+
+  async setUserStatus(userId, accountStatus, now) {
+    const user = this.users.get(userId);
+    if (!user || !["active", "suspended", "closed"].includes(accountStatus)) {
+      return null;
+    }
+    user.accountStatus = accountStatus;
+    if (accountStatus !== "active") {
+      for (const session of this.sessions.values()) {
+        if (session.userId === userId && !session.revokedAt) {
+          session.revokedAt = now;
+        }
+      }
+    }
+    return structuredClone(user);
+  }
+
+  async createAccount({ user, workspace, ownerMembership, session, invite }) {
+    const duplicate = [...this.users.values()].some((candidate) =>
+      candidate.email?.toLowerCase() === user.email.toLowerCase() ||
+      candidate.username?.toLowerCase() === user.username.toLowerCase(),
+    );
+    if (duplicate) return null;
+
+    let pendingInvite = null;
+    if (invite) {
+      pendingInvite = [...this.invites.values()].find(
+        (candidate) => candidate.tokenHash === invite.tokenHash,
+      );
+      if (
+        !pendingInvite ||
+        pendingInvite.status !== "pending" ||
+        Date.parse(pendingInvite.expiresAt) <= Date.parse(invite.now) ||
+        (pendingInvite.membershipExpiresAt &&
+          Date.parse(pendingInvite.membershipExpiresAt) <= Date.parse(invite.now)) ||
+        pendingInvite.email !== user.email
+      ) return null;
+    }
+
+    this.users.set(user.id, structuredClone(user));
+    this.workspaces.set(workspace.id, structuredClone(workspace));
+    this.memberships.set(ownerMembership.id, structuredClone(ownerMembership));
+    this.sessions.set(session.id, structuredClone(session));
+    this.auditLogs.push({
+      id: `audit-${user.id}`,
+      actorUserId: user.id,
+      targetUserId: user.id,
+      workspaceId: workspace.id,
+      action: "account.created",
+      createdAt: user.createdAt,
+    });
+
+    if (pendingInvite && invite) {
+      const membership = {
+        id: invite.membershipId,
+        workspaceId: pendingInvite.workspaceId,
+        eventId: pendingInvite.eventId,
+        userId: user.id,
+        role: pendingInvite.role,
+        status: "active",
+        expiresAt: pendingInvite.membershipExpiresAt,
+        createdBy: pendingInvite.createdBy,
+        createdAt: invite.now,
+        revokedAt: null,
+      };
+      this.memberships.set(membership.id, membership);
+      pendingInvite.status = "accepted";
+      pendingInvite.acceptedBy = user.id;
+      pendingInvite.acceptedAt = invite.now;
+      this.invites.set(pendingInvite.id, pendingInvite);
+      this.auditLogs.push({
+        id: `audit-invite-${pendingInvite.id}`,
+        actorUserId: user.id,
+        targetUserId: user.id,
+        targetEmail: user.email,
+        workspaceId: pendingInvite.workspaceId,
+        eventId: pendingInvite.eventId,
+        action: "invite.accepted",
+        createdAt: invite.now,
+      });
+    }
+    return {
+      user: structuredClone(user),
+      workspace: structuredClone(workspace),
+      membership: structuredClone(ownerMembership),
+      session: structuredClone(session),
+    };
+  }
+
+  async createSession(session) {
+    this.sessions.set(session.id, structuredClone(session));
+    return structuredClone(session);
+  }
+
+  async getSession(sessionId) {
+    const session = this.sessions.get(sessionId);
+    return session ? structuredClone(session) : null;
+  }
+
+  async setSessionContext(sessionId, userId, workspaceId, eventId, now) {
+    const session = this.sessions.get(sessionId);
+    if (
+      !session ||
+      session.userId !== userId ||
+      session.revokedAt ||
+      Date.parse(session.expiresAt) <= Date.parse(now)
+    ) return null;
+    session.activeWorkspaceId = workspaceId;
+    session.activeEventId = eventId;
+    return structuredClone(session);
+  }
+
+  async revokeSession(sessionId, userId, now) {
+    const session = this.sessions.get(sessionId);
+    if (!session || session.userId !== userId || session.revokedAt) return false;
+    session.revokedAt = now;
+    return true;
+  }
+
+  async revokeSessionsForScope(workspaceId, eventId, now) {
+    let count = 0;
+    for (const session of this.sessions.values()) {
+      if (
+        session.activeWorkspaceId === workspaceId &&
+        (eventId === null || session.activeEventId === eventId) &&
+        !session.revokedAt
+      ) {
+        session.revokedAt = now;
+        count += 1;
+      }
+    }
+    return count;
+  }
+
+  async getWorkspace(workspaceId) {
+    const workspace = this.workspaces.get(workspaceId);
+    return workspace ? structuredClone(workspace) : null;
+  }
+
+  async listMembershipsForUser(userId) {
+    return [...this.memberships.values()]
+      .filter((membership) => membership.userId === userId)
+      .map((membership) => structuredClone(membership));
+  }
+
+  async listActiveMemberships(userId, workspaceId, eventId, now) {
+    return [...this.memberships.values()]
+      .filter((membership) =>
+        membership.userId === userId &&
+        membership.workspaceId === workspaceId &&
+        membership.status === "active" &&
+        (!membership.expiresAt || Date.parse(membership.expiresAt) > Date.parse(now)) &&
+        (membership.eventId === null || membership.eventId === eventId),
+      )
+      .map((membership) => structuredClone(membership));
+  }
+
+  async listWorkspaceMembers(workspaceId) {
+    return [...this.memberships.values()]
+      .filter((membership) => membership.workspaceId === workspaceId)
+      .map((membership) => ({
+        ...structuredClone(membership),
+        user: (() => {
+          const user = this.users.get(membership.userId);
+          return user
+            ? { id: user.id, username: user.username, email: user.email }
+            : null;
+        })(),
+      }));
+  }
+
+  async createInvite(invite, audit) {
+    this.invites.set(invite.id, structuredClone(invite));
+    this.auditLogs.push(structuredClone(audit));
+    return structuredClone(invite);
+  }
+
+  async getInviteByTokenHash(tokenHash) {
+    for (const invite of this.invites.values()) {
+      if (invite.tokenHash === tokenHash) return structuredClone(invite);
+    }
+    return null;
+  }
+
+  async getInvite(inviteId) {
+    const invite = this.invites.get(inviteId);
+    return invite ? structuredClone(invite) : null;
+  }
+
+  async listInvites(workspaceId) {
+    return [...this.invites.values()]
+      .filter((invite) => invite.workspaceId === workspaceId)
+      .map(({ tokenHash, ...invite }) => structuredClone(invite));
+  }
+
+  async acceptInvite({ tokenHash, userId, email, membershipId, now }) {
+    const invite = [...this.invites.values()].find(
+      (candidate) => candidate.tokenHash === tokenHash,
+    );
+    const user = this.users.get(userId);
+    if (
+      !invite ||
+      !user ||
+      user.accountStatus !== "active" ||
+      invite.status !== "pending" ||
+      Date.parse(invite.expiresAt) <= Date.parse(now) ||
+      (invite.membershipExpiresAt &&
+        Date.parse(invite.membershipExpiresAt) <= Date.parse(now)) ||
+      invite.email !== email
+    ) return null;
+
+    const duplicate = [...this.memberships.values()].some((membership) =>
+      membership.workspaceId === invite.workspaceId &&
+      membership.userId === userId &&
+      membership.eventId === invite.eventId,
+    );
+    if (duplicate) return null;
+
+    this.memberships.set(membershipId, {
+      id: membershipId,
+      workspaceId: invite.workspaceId,
+      eventId: invite.eventId,
+      userId,
+      role: invite.role,
+      status: "active",
+      expiresAt: invite.membershipExpiresAt ?? null,
+      createdBy: invite.createdBy,
+      createdAt: now,
+      revokedAt: null,
+    });
+    invite.status = "accepted";
+    invite.acceptedBy = userId;
+    invite.acceptedAt = now;
+    this.invites.set(invite.id, invite);
+    this.auditLogs.push({
+      id: `audit-invite-${invite.id}`,
+      actorUserId: userId,
+      targetUserId: userId,
+      targetEmail: email,
+      workspaceId: invite.workspaceId,
+      eventId: invite.eventId,
+      action: "invite.accepted",
+      createdAt: now,
+    });
+    return {
+      id: invite.id,
+      workspaceId: invite.workspaceId,
+      eventId: invite.eventId,
+      role: invite.role,
+      status: invite.status,
+    };
+  }
+
+  async revokeInvite(inviteId, actorUserId, now) {
+    const invite = this.invites.get(inviteId);
+    if (!invite || invite.status !== "pending") return null;
+    invite.status = "revoked";
+    invite.revokedAt = now;
+    this.invites.set(invite.id, invite);
+    this.auditLogs.push({
+      id: `audit-revoke-invite-${invite.id}`,
+      actorUserId,
+      targetEmail: invite.email,
+      workspaceId: invite.workspaceId,
+      eventId: invite.eventId,
+      action: "invite.revoked",
+      createdAt: now,
+    });
+    return structuredClone(invite);
+  }
+
+  async revokeMembership(membershipId, actorUserId, now) {
+    const membership = this.memberships.get(membershipId);
+    if (!membership || membership.status !== "active" || membership.role === "owner") {
+      return null;
+    }
+    membership.status = "revoked";
+    membership.revokedAt = now;
+    this.memberships.set(membershipId, membership);
+    await this.revokeSessionsForScope(
+      membership.workspaceId,
+      membership.eventId,
+      now,
+    );
+    this.auditLogs.push({
+      id: `audit-revoke-membership-${membership.id}`,
+      actorUserId,
+      targetUserId: membership.userId,
+      workspaceId: membership.workspaceId,
+      eventId: membership.eventId,
+      action: "membership.revoked",
+      createdAt: now,
+    });
+    return structuredClone(membership);
+  }
+
+  async appendAuditLog(entry) {
+    this.auditLogs.push(structuredClone(entry));
+    return structuredClone(entry);
   }
 
   async createEvent(event) {
@@ -213,6 +527,11 @@ export class MemoryRepository {
     this.tiers.clear();
     this.bookings.clear();
     this.users.clear();
+    this.workspaces.clear();
+    this.memberships.clear();
+    this.sessions.clear();
+    this.invites.clear();
+    this.auditLogs.length = 0;
     this.waitlistEntries.clear();
     this.waitlistOffers.clear();
   }

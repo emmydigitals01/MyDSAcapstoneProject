@@ -1,6 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 
 import { DomainError } from "../src/domain/errors.js";
 import {
@@ -12,6 +15,7 @@ import {
 import { Router } from "../src/http/router.js";
 import { createApp, sendJson } from "../src/http/app.js";
 import { getConfig } from "../src/config.js";
+import { getTokenSecret } from "../src/lib/token.js";
 
 function listen(server) {
   return new Promise((resolve, reject) => {
@@ -176,5 +180,37 @@ test("GET /health is reachable by one real HTTP request", async () => {
 test("config uses PORT and defaults to 3000", () => {
   assert.deepEqual(getConfig({}), { port: 3000 });
   assert.deepEqual(getConfig({ PORT: "4567" }), { port: 4567 });
+  assert.deepEqual(
+    getConfig({ PORT: "4567", PUBLIC_DIR: "vite-project/dist" }),
+    { port: 4567, publicDir: "vite-project/dist" },
+  );
   assert.throws(() => getConfig({ PORT: "not-a-port" }), /PORT/);
+});
+
+test("React SPA routes fall back to index and production login secrets are required", async () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "event-ticketing-spa-"));
+  fs.writeFileSync(path.join(tempDir, "index.html"), "<div>React App</div>");
+  const server = createApp({ publicDir: tempDir, spaFallback: true });
+  const port = await listen(server);
+  try {
+    const response = await request(port, { path: "/tickets" });
+    assert.equal(response.statusCode, 200);
+    assert.match(response.body, /React App/);
+  } finally {
+    await close(server);
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+
+  const previous = process.env.NODE_ENV;
+  const previousTokenSecret = process.env.TOKEN_SECRET;
+  process.env.NODE_ENV = "production";
+  delete process.env.TOKEN_SECRET;
+  try {
+    assert.throws(() => getTokenSecret(), /TOKEN_SECRET/);
+  } finally {
+    if (previous === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = previous;
+    if (previousTokenSecret === undefined) delete process.env.TOKEN_SECRET;
+    else process.env.TOKEN_SECRET = previousTokenSecret;
+  }
 });
