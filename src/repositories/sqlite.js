@@ -172,8 +172,8 @@ export class SQLiteRepository {
     this.database
       .prepare(
         `INSERT INTO bookings
-          (id, reference, event_id, tier_id, user_id, quantity, total_cents, status)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          (id, reference, event_id, tier_id, user_id, quantity, total_cents, status, created_at, cancellation_reason)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         booking.id,
@@ -184,6 +184,8 @@ export class SQLiteRepository {
         booking.quantity,
         booking.totalCents,
         booking.status,
+        booking.createdAt ?? new Date().toISOString(),
+        booking.cancellationReason ?? null,
       );
     return this.getBooking(booking.reference);
   }
@@ -191,7 +193,7 @@ export class SQLiteRepository {
   async getBooking(reference) {
     const row = this.database
       .prepare(
-        `SELECT id, reference, event_id, tier_id, user_id, quantity, total_cents, status
+        `SELECT id, reference, event_id, tier_id, user_id, quantity, total_cents, status, created_at, cancellation_reason, checked_in_at, checked_in_by
          FROM bookings WHERE reference = ?`,
       )
       .get(reference);
@@ -209,7 +211,7 @@ export class SQLiteRepository {
   async listBookings() {
     return this.database
       .prepare(
-        `SELECT id, reference, event_id, tier_id, user_id, quantity, total_cents, status
+        `SELECT id, reference, event_id, tier_id, user_id, quantity, total_cents, status, created_at, cancellation_reason, checked_in_at, checked_in_by
          FROM bookings ORDER BY rowid`,
       )
       .all()
@@ -219,7 +221,7 @@ export class SQLiteRepository {
   async listBookingsByUser(userId) {
     return this.database
       .prepare(
-        `SELECT id, reference, event_id, tier_id, user_id, quantity, total_cents, status
+        `SELECT id, reference, event_id, tier_id, user_id, quantity, total_cents, status, created_at, cancellation_reason, checked_in_at, checked_in_by
          FROM bookings WHERE user_id = ? ORDER BY rowid`,
       )
       .all(userId)
@@ -231,7 +233,7 @@ export class SQLiteRepository {
       .prepare(
         `UPDATE bookings
          SET event_id = ?, tier_id = ?, user_id = ?, quantity = ?,
-             total_cents = ?, status = ?
+             total_cents = ?, status = ?, cancellation_reason = ?
          WHERE reference = ?`,
       )
       .run(
@@ -241,6 +243,7 @@ export class SQLiteRepository {
         booking.quantity,
         booking.totalCents,
         booking.status,
+        booking.cancellationReason ?? null,
         booking.reference,
       );
     return Number(result.changes) === 0
@@ -248,8 +251,146 @@ export class SQLiteRepository {
       : this.getBooking(booking.reference);
   }
 
+  async compareAndSetBookingStatus(reference, expectedStatus, nextStatus) {
+    const result = this.database
+      .prepare(
+        `UPDATE bookings SET status = ? WHERE reference = ? AND status = ?`,
+      )
+      .run(nextStatus, reference, expectedStatus);
+    return Number(result.changes) === 1 ? this.getBooking(reference) : null;
+  }
+
+  async checkInBooking(reference, eventId, staffId, checkedInAt) {
+    const result = this.database
+      .prepare(
+        `UPDATE bookings
+         SET status = 'checked_in', checked_in_at = ?, checked_in_by = ?
+         WHERE reference = ? AND status = 'paid' AND event_id = ?`,
+      )
+      .run(checkedInAt, staffId, reference, eventId);
+    return Number(result.changes) === 1 ? this.getBooking(reference) : null;
+  }
+
+  async releaseTierSeats(tierId, quantity) {
+    const result = this.database
+      .prepare(
+        `UPDATE ticket_tiers SET sold = sold - ? WHERE id = ? AND sold >= ?`,
+      )
+      .run(quantity, tierId, quantity);
+    return Number(result.changes);
+  }
+
+  async listWaitlistEntries(tierId) {
+    return this.database
+      .prepare(
+        `SELECT id, tier_id, event_id, user_id, joined_at
+         FROM waitlist_entries WHERE tier_id = ? ORDER BY joined_at, rowid`,
+      )
+      .all(tierId)
+      .map((row) => ({
+        id: row.id,
+        tierId: row.tier_id,
+        eventId: row.event_id,
+        userId: row.user_id,
+        joinedAt: row.joined_at,
+      }));
+  }
+
+  async addWaitlistEntry(entry) {
+    try {
+      this.database
+        .prepare(
+          `INSERT INTO waitlist_entries
+            (id, tier_id, event_id, user_id, joined_at)
+           VALUES (?, ?, ?, ?, ?)`,
+        )
+        .run(
+          entry.id,
+          entry.tierId,
+          entry.eventId,
+          entry.userId,
+          entry.joinedAt ?? new Date().toISOString(),
+        );
+      const row = this.database
+        .prepare(
+          `SELECT id, tier_id, event_id, user_id, joined_at
+           FROM waitlist_entries WHERE id = ?`,
+        )
+        .get(entry.id);
+      return {
+        id: row.id,
+        tierId: row.tier_id,
+        eventId: row.event_id,
+        userId: row.user_id,
+        joinedAt: row.joined_at,
+      };
+    } catch (error) {
+      if (/UNIQUE constraint failed/.test(String(error.message))) return null;
+      throw error;
+    }
+  }
+
+  async removeWaitlistEntry(entryId) {
+    const result = this.database
+      .prepare(`DELETE FROM waitlist_entries WHERE id = ?`)
+      .run(entryId);
+    return Number(result.changes) === 1;
+  }
+
+  async createWaitlistOffer(offer) {
+    this.database
+      .prepare(
+        `INSERT INTO waitlist_offers
+          (id, tier_id, event_id, entry_id, user_id, quantity, status, expires_at, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        offer.id,
+        offer.tierId,
+        offer.eventId,
+        offer.entryId,
+        offer.userId,
+        offer.quantity,
+        offer.status,
+        offer.expiresAt,
+        offer.createdAt,
+      );
+    return this.getWaitlistOffer(offer.id);
+  }
+
+  async getWaitlistOffer(offerId) {
+    const row = this.database
+      .prepare(
+        `SELECT id, tier_id, event_id, entry_id, user_id, quantity,
+                status, expires_at, created_at
+         FROM waitlist_offers WHERE id = ?`,
+      )
+      .get(offerId);
+    return row ? this.#mapWaitlistOffer(row) : null;
+  }
+
+  async listWaitlistOffersForUser(userId) {
+    return this.database
+      .prepare(
+        `SELECT id, tier_id, event_id, entry_id, user_id, quantity,
+                status, expires_at, created_at
+         FROM waitlist_offers WHERE user_id = ? ORDER BY created_at`,
+      )
+      .all(userId)
+      .map((row) => this.#mapWaitlistOffer(row));
+  }
+
+  async updateWaitlistOffer(offer) {
+    const result = this.database
+      .prepare(
+        `UPDATE waitlist_offers SET status = ?, expires_at = ? WHERE id = ?`,
+      )
+      .run(offer.status, offer.expiresAt, offer.id);
+    return Number(result.changes) === 1 ? this.getWaitlistOffer(offer.id) : null;
+  }
+
   async clear() {
-    this.database.exec("DELETE FROM bookings; DELETE FROM ticket_tiers; DELETE FROM events; DELETE FROM users;");
+    this.database.exec("DELETE FROM waitlist_offers; DELETE FROM waitlist_entries; DELETE FROM bookings; DELETE FROM ticket_tiers; DELETE FROM events; DELETE FROM users;");
   }
 
   #mapUser(row) {
@@ -297,6 +438,24 @@ export class SQLiteRepository {
       quantity: row.quantity,
       totalCents: row.total_cents,
       status: row.status,
+      createdAt: row.created_at ?? null,
+      cancellationReason: row.cancellation_reason ?? null,
+      checkedInAt: row.checked_in_at ?? null,
+      checkedInBy: row.checked_in_by ?? null,
+    };
+  }
+
+  #mapWaitlistOffer(row) {
+    return {
+      id: row.id,
+      tierId: row.tier_id,
+      eventId: row.event_id,
+      entryId: row.entry_id,
+      userId: row.user_id,
+      quantity: row.quantity,
+      status: row.status,
+      expiresAt: row.expires_at,
+      createdAt: row.created_at,
     };
   }
 }

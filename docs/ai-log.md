@@ -212,3 +212,36 @@ The Definition of done in [user-stories.md](user-stories.md) applies to every st
   sent `x-user-id` headers, so they were updated to signup and use bearer tokens.
   The first review also caught a test fixture reference mismatch and configuration
   shape compatibility, which were corrected before final validation.
+
+# AI Log - Build 8
+
+- **Prompt:** Add a controllable clock, exact refund tiers, once-only paid cancellation,
+  expiring waitlist seat offers, unpaid-hold maintenance, API/UI flows, and focused
+  Build 8 tests.
+- **What came back:** Added the refund policy and clock, memory/SQLite compare-and-set
+  status transitions, waitlist persistence and offer/expiry handling, a scheduled
+  maintenance job, refund quote and waitlist routes, frontend controls, and Build 8
+  boundary and integration tests.
+- **What was wrong (or changed during review):** The first test run found that restored
+  memory-repository seats were not reflected in `seatsLeft`, and pending cancellation
+  was missing its state-machine assertion. Those were corrected. A SQLite review also
+  caught an offer record being deleted with its waitlist entry; the offer now remains
+  available so an expired acceptance returns `OFFER_EXPIRED`. The complete test suite
+  passes (45 tests).
+
+# AI Log - Build 9
+
+- **Prompt:** Add separate signed ticket tokens, QR tickets, staff-only check-in,
+  atomic duplicate prevention, security headers, per-IP rate limits, CI, and a
+  security checklist.
+- **What came back:** Added the HMAC ticket-token library, authenticated QR endpoint
+  and browser adapter, staff check-in page and service, an atomic SQLite status
+  update, memory-repository support, security headers, login/check-in rate limits,
+  `.env.example`, secret ignores, CI, and Build 9 tests.
+- **What was wrong (or changed during review):** The repository did not contain the
+  referenced QR encoder or browser bundle. After clarification, the installed
+  `qrcode` package generates the image through an authenticated API and the
+  `public/js/qr.js` adapter displays it. The first check-in flow read booking status
+  before attempting its update; review moved the admission decision into one
+  conditional `UPDATE` and only reads afterward to explain a rejected scan. All 52
+  tests pass.

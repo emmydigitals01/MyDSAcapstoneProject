@@ -1,11 +1,12 @@
 import { getToken } from "./session.js";
 
 export class ApiError extends Error {
-  constructor(code, message, status) {
+  constructor(code, message, status, details) {
     super(message);
     this.name = "ApiError";
     this.code = code;
     this.status = status;
+    this.details = details;
   }
 }
 
@@ -31,6 +32,7 @@ async function request(path, options = {}) {
       body?.error?.code ?? "REQUEST_FAILED",
       body?.error?.message ?? "The request failed",
       response.status,
+      body?.error?.details,
     );
   }
   return body;
@@ -72,6 +74,10 @@ export function cancelBooking(reference) {
   });
 }
 
+export function getRefundQuote(reference) {
+  return request(`/api/bookings/${encodeURIComponent(reference)}/refund`);
+}
+
 export function signup(input) {
   return request("/api/auth/signup", { method: "POST", body: JSON.stringify(input) });
 }
@@ -98,5 +104,33 @@ export function addTier(eventId, input) {
 export function publishEvent(eventId) {
   return request(`/api/events/${encodeURIComponent(eventId)}/publish`, {
     method: "POST",
+  });
+}
+
+export function joinWaitlist(eventId, tierId) {
+  return request("/api/waitlist", {
+    method: "POST",
+    body: JSON.stringify({ eventId, tierId }),
+  });
+}
+
+export function listWaitlistOffers() {
+  return request("/api/waitlist/offers");
+}
+
+export function acceptWaitlistOffer(offerId) {
+  return request(`/api/waitlist/offers/${encodeURIComponent(offerId)}/accept`, {
+    method: "POST",
+  });
+}
+
+export function getTicketQr(reference) {
+  return request(`/api/bookings/${encodeURIComponent(reference)}/ticket-qr`);
+}
+
+export function checkInTicket(code, eventId) {
+  return request("/api/checkin", {
+    method: "POST",
+    body: JSON.stringify({ code, eventId }),
   });
 }

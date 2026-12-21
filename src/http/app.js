@@ -14,6 +14,11 @@ import { MockPaymentGateway } from "../lib/mockPaymentGateway.js";
 import { registerApiRoutes } from "./apiRoutes.js";
 import { createAuthService } from "../services/authService.js";
 import { registerAuthRoutes } from "../routes/auth.js";
+import { createWaitlistService } from "../services/waitlistService.js";
+import { systemClock } from "../lib/clock.js";
+import { applySecurityHeaders } from "./securityHeaders.js";
+import { createRateLimiter } from "../lib/rateLimit.js";
+import { createCheckinService } from "../services/checkinService.js";
 
 const MIME_TYPES = Object.freeze({
   ".html": "text/html; charset=utf-8",
@@ -37,8 +42,10 @@ export function sendJson(res, statusCode, body) {
   res.end(payload);
 }
 
-export function sendError(res, statusCode, code, message) {
-  sendJson(res, statusCode, { error: { code, message } });
+export function sendError(res, statusCode, code, message, details) {
+  const error = { code, message };
+  if (details && Object.keys(details).length > 0) error.details = details;
+  sendJson(res, statusCode, { error });
 }
 
 async function readJsonBody(req) {
@@ -81,16 +88,44 @@ export function createApp(options = {}) {
       options.paymentGateway ?? new MockPaymentGateway();
     const eventService =
       options.eventService ?? createEventService(repository);
+    const waitlistService =
+      options.waitlistService ??
+      createWaitlistService(repository, options.clock ?? systemClock);
+    const checkinService =
+      options.checkinService ??
+      createCheckinService(repository, {
+        secret: options.ticketTokenSecret,
+        clock: options.clock ?? systemClock,
+      });
+    const rateLimiter =
+      options.rateLimiter ??
+      createRateLimiter({
+        limits: options.rateLimits,
+        now: options.clock
+          ? () => options.clock.now()
+          : Date.now,
+      });
     const bookingService =
       options.bookingService ??
-      createBookingService(repository, paymentGateway);
-    registerApiRoutes(router, eventService, bookingService);
+      createBookingService(repository, paymentGateway, {
+        clock: options.clock,
+        waitlistService,
+      });
+    registerApiRoutes(
+      router,
+      eventService,
+      bookingService,
+      waitlistService,
+      checkinService,
+      rateLimiter,
+    );
     const authService =
       options.authService ?? createAuthService(repository);
-    registerAuthRoutes(router, authService, repository);
+    registerAuthRoutes(router, authService, repository, rateLimiter);
   }
 
   return http.createServer(async (req, res) => {
+    applySecurityHeaders(res);
     try {
       const method = String(req.method ?? "GET").toUpperCase();
       const url = new URL(req.url ?? "/", "http://localhost");
@@ -160,6 +195,15 @@ export function createApp(options = {}) {
           INVALID_STATE: 409,
           CONFLICT: 409,
           INVALID_TRANSITION: 409,
+          EVENT_STARTED: 409,
+          BOOKING_EXPIRED: 409,
+          NOT_SOLD_OUT: 409,
+          ALREADY_ON_WAITLIST: 409,
+          OFFER_EXPIRED: 409,
+          INVALID: 400,
+          WRONG_EVENT: 409,
+          DUPLICATE: 409,
+          RATE_LIMITED: 429,
           PAYMENT_DECLINED: 402,
           FORBIDDEN: 403,
           UNAUTHENTICATED: 401,
@@ -167,7 +211,7 @@ export function createApp(options = {}) {
           EMAIL_TAKEN: 409,
         };
         const statusCode = statusByCode[error.code] ?? 400;
-        sendError(res, statusCode, error.code, error.message);
+        sendError(res, statusCode, error.code, error.message, error.details);
       } else {
         sendError(res, 500, "INTERNAL_ERROR", "An unexpected error occurred");
       }

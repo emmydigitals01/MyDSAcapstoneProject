@@ -1,6 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 
-function secretFromEnv(secret) {
+export function getTokenSecret(secret) {
   return secret ?? process.env.TOKEN_SECRET ?? "development-only-token-secret";
 }
 
@@ -25,7 +25,7 @@ export function signToken(payload, options = {}) {
   const header = { alg: "HS256", typ: "JWT" };
   const body = { ...payload, iat: now, exp: now + expiresInSeconds };
   const unsigned = `${encode(header)}.${encode(body)}`;
-  const signature = createHmac("sha256", secretFromEnv(options.secret))
+  const signature = createHmac("sha256", getTokenSecret(options.secret))
     .update(unsigned)
     .digest("base64url");
   return `${unsigned}.${signature}`;
@@ -39,7 +39,7 @@ export function verifyToken(token, options = {}) {
     const header = decode(segments[0]);
     if (!header || header.alg !== "HS256") return null;
     const unsigned = `${segments[0]}.${segments[1]}`;
-    const expected = createHmac("sha256", secretFromEnv(options.secret))
+    const expected = createHmac("sha256", getTokenSecret(options.secret))
       .update(unsigned)
       .digest();
     const actual = Buffer.from(segments[2], "base64url");

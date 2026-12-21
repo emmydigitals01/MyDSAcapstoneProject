@@ -4,6 +4,8 @@ export class MemoryRepository {
     this.tiers = new Map();
     this.bookings = new Map();
     this.users = new Map();
+    this.waitlistEntries = new Map();
+    this.waitlistOffers = new Map();
   }
 
   async createUser(user) {
@@ -85,7 +87,13 @@ export class MemoryRepository {
   }
 
   async createBooking(booking) {
-    this.bookings.set(booking.reference, structuredClone(booking));
+    this.bookings.set(
+      booking.reference,
+      structuredClone({
+        createdAt: booking.createdAt ?? new Date().toISOString(),
+        ...booking,
+      }),
+    );
     return this.getBooking(booking.reference);
   }
 
@@ -118,11 +126,95 @@ export class MemoryRepository {
     return this.getBooking(booking.reference);
   }
 
+  async compareAndSetBookingStatus(reference, expectedStatus, nextStatus) {
+    const booking = this.bookings.get(reference);
+    if (!booking || booking.status !== expectedStatus) return null;
+    const updated = structuredClone(booking);
+    updated.status = nextStatus;
+    this.bookings.set(reference, updated);
+    return structuredClone(updated);
+  }
+
+  async checkInBooking(reference, eventId, staffId, checkedInAt) {
+    const booking = this.bookings.get(reference);
+    if (
+      !booking ||
+      booking.status !== "paid" ||
+      booking.eventId !== eventId
+    ) return null;
+    const updated = structuredClone(booking);
+    updated.status = "checked_in";
+    updated.checkedInAt = checkedInAt;
+    updated.checkedInBy = staffId;
+    this.bookings.set(reference, updated);
+    return structuredClone(updated);
+  }
+
+  async releaseTierSeats(tierId, quantity) {
+    const tier = this.tiers.get(tierId);
+    if (!tier || !Number.isInteger(quantity) || quantity < 1) return 0;
+    const updated = structuredClone(tier);
+    if (quantity > updated.sold) return 0;
+    updated.sold -= quantity;
+    updated.seatsLeft = updated.capacity - updated.sold;
+    this.tiers.set(tierId, updated);
+    return quantity;
+  }
+
+  async listWaitlistEntries(tierId) {
+    return [...this.waitlistEntries.values()]
+      .filter((entry) => entry.tierId === tierId)
+      .sort((a, b) => Date.parse(a.joinedAt) - Date.parse(b.joinedAt))
+      .map((entry) => structuredClone(entry));
+  }
+
+  async addWaitlistEntry(entry) {
+    const existing = [...this.waitlistEntries.values()].find(
+      (item) => item.tierId === entry.tierId && item.userId === entry.userId,
+    );
+    if (existing) return null;
+    const saved = structuredClone({
+      joinedAt: entry.joinedAt ?? new Date().toISOString(),
+      ...entry,
+    });
+    this.waitlistEntries.set(saved.id, saved);
+    return structuredClone(saved);
+  }
+
+  async removeWaitlistEntry(entryId) {
+    return this.waitlistEntries.delete(entryId);
+  }
+
+  async createWaitlistOffer(offer) {
+    const saved = structuredClone(offer);
+    this.waitlistOffers.set(saved.id, saved);
+    return structuredClone(saved);
+  }
+
+  async getWaitlistOffer(offerId) {
+    const offer = this.waitlistOffers.get(offerId);
+    return offer ? structuredClone(offer) : null;
+  }
+
+  async listWaitlistOffersForUser(userId) {
+    return [...this.waitlistOffers.values()]
+      .filter((offer) => offer.userId === userId)
+      .map((offer) => structuredClone(offer));
+  }
+
+  async updateWaitlistOffer(offer) {
+    if (!this.waitlistOffers.has(offer.id)) return null;
+    this.waitlistOffers.set(offer.id, structuredClone(offer));
+    return this.getWaitlistOffer(offer.id);
+  }
+
   async clear() {
     this.events.clear();
     this.tiers.clear();
     this.bookings.clear();
     this.users.clear();
+    this.waitlistEntries.clear();
+    this.waitlistOffers.clear();
   }
 }
 

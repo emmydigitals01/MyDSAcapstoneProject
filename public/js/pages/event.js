@@ -1,4 +1,4 @@
-import { createBooking, getEvent, pay } from "../api.js";
+import { createBooking, getEvent, joinWaitlist, pay } from "../api.js";
 import { el, formatPrice } from "../ui.js";
 
 const eventId = new URLSearchParams(window.location.search).get("id");
@@ -53,7 +53,18 @@ async function renderEvent() {
           onClick: () => startCheckout(event, tier, quantity),
         }, "Choose tickets"));
       } else {
-        card.append(el("button", { type: "button", className: "button", disabled: true }, "Sold out"));
+        card.append(el("button", {
+          type: "button",
+          className: "button",
+          onClick: async () => {
+            try {
+              await joinWaitlist(event.id, tier.id);
+              setMessage(card.querySelector(".status") ?? card, "Joined waitlist");
+            } catch (error) {
+              setMessage(card, error.message, true);
+            }
+          },
+        }, "Join waitlist"));
       }
       tiers.append(card);
     }

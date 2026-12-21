@@ -24,7 +24,9 @@ form.addEventListener("submit", async (event) => {
     window.setTimeout(() => {
       window.location.href = result.user.role === "organizer"
         ? "/organizer.html"
-        : "/tickets.html";
+        : result.user.role === "staff"
+          ? "/checkin.html"
+          : "/tickets.html";
     }, 300);
   } catch (error) {
     status.textContent = error.message;

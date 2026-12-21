@@ -38,12 +38,41 @@ CREATE TABLE IF NOT EXISTS bookings (
   user_id TEXT NOT NULL,
   quantity INTEGER NOT NULL CHECK (typeof(quantity) = 'integer' AND quantity >= 1 AND quantity <= 10),
   total_cents INTEGER NOT NULL CHECK (typeof(total_cents) = 'integer' AND total_cents >= 0),
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   status TEXT NOT NULL CHECK (
     status IN ('pending', 'paid', 'cancelled', 'refunded', 'checked_in')
   ),
+  cancellation_reason TEXT,
+  checked_in_at TEXT,
+  checked_in_by TEXT,
   FOREIGN KEY (event_id) REFERENCES events(id),
   FOREIGN KEY (tier_id) REFERENCES ticket_tiers(id),
   FOREIGN KEY (user_id) REFERENCES users(id)
+);
+
+CREATE TABLE IF NOT EXISTS waitlist_entries (
+  id TEXT PRIMARY KEY,
+  tier_id TEXT NOT NULL,
+  event_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  joined_at TEXT NOT NULL,
+  UNIQUE (tier_id, user_id),
+  FOREIGN KEY (tier_id) REFERENCES ticket_tiers(id) ON DELETE CASCADE,
+  FOREIGN KEY (event_id) REFERENCES events(id) ON DELETE CASCADE,
+  FOREIGN KEY (user_id) REFERENCES users(id)
+);
+
+CREATE TABLE IF NOT EXISTS waitlist_offers (
+  id TEXT PRIMARY KEY,
+  tier_id TEXT NOT NULL,
+  event_id TEXT NOT NULL,
+  entry_id TEXT NOT NULL,
+  user_id TEXT NOT NULL,
+  quantity INTEGER NOT NULL DEFAULT 1,
+  status TEXT NOT NULL CHECK (status IN ('offered', 'accepted', 'expired')),
+  expires_at TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  FOREIGN KEY (tier_id) REFERENCES ticket_tiers(id) ON DELETE CASCADE
 );
 
 CREATE INDEX IF NOT EXISTS bookings_event_id_idx ON bookings(event_id);

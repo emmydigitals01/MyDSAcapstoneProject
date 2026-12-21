@@ -49,7 +49,7 @@ body { margin: 0; }
 .field { display: grid; gap: 0.4rem; }
 label { font-weight: 700; }
 
-input, select {
+input, select, textarea {
   width: 100%;
   min-height: 42px;
   border: 1px solid #aeb9b1;
@@ -118,6 +118,8 @@ input, select {
 .secondary { background: #4d6356; }
 .grid-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
 .grid-form .button { align-self: end; }
+.ticket-qr img { display: block; width: min(256px, 100%); height: auto; }
+.scanner-video { width: min(100%, 480px); margin-top: 1rem; }
 
 @media (max-width: 760px) {
   .filters { grid-template-columns: 1fr 1fr; }

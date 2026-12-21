@@ -1,5 +1,6 @@
 import { requireUser } from "../http/guards.js";
 import { DomainError } from "../domain/errors.js";
+import { enforceRateLimit } from "../lib/rateLimit.js";
 
 function sendJson(res, statusCode, body) {
   const payload = JSON.stringify(body);
@@ -8,12 +9,13 @@ function sendJson(res, statusCode, body) {
   res.end(payload);
 }
 
-export function registerAuthRoutes(router, authService, repository) {
+export function registerAuthRoutes(router, authService, repository, rateLimiter) {
   router.post("/api/auth/signup", async (req, res) => {
     sendJson(res, 201, await authService.signup(req.body));
   });
 
   router.post("/api/auth/login", async (req, res) => {
+    enforceRateLimit(rateLimiter, "login", req);
     sendJson(res, 200, await authService.login(req.body));
   });
 

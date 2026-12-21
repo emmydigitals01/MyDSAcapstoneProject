@@ -13,5 +13,12 @@
     "start": "node src/server.js",
     "seed": "node scripts/seed.js",
     "oversell": "node scripts/oversell-demo.js"
+  },
+  "dependencies": {
+    "@emotion/react": "^11.14.0",
+    "@emotion/styled": "^11.14.1",
+    "@mui/material": "^9.6.0",
+    "qrcode": "^1.5.4",
+    "react-router-dom": "^7.18.8"
   }
 }

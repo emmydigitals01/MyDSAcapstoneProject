@@ -35,6 +35,21 @@ export function openDatabase(databasePath = defaultDatabasePath) {
   if (!eventColumns.has("organizer_id")) {
     database.exec("ALTER TABLE events ADD COLUMN organizer_id TEXT");
   }
+  const bookingColumns = new Set(
+    database.prepare("PRAGMA table_info(bookings)").all().map((column) => column.name),
+  );
+  if (!bookingColumns.has("created_at")) {
+    database.exec("ALTER TABLE bookings ADD COLUMN created_at TEXT");
+  }
+  if (!bookingColumns.has("cancellation_reason")) {
+    database.exec("ALTER TABLE bookings ADD COLUMN cancellation_reason TEXT");
+  }
+  if (!bookingColumns.has("checked_in_at")) {
+    database.exec("ALTER TABLE bookings ADD COLUMN checked_in_at TEXT");
+  }
+  if (!bookingColumns.has("checked_in_by")) {
+    database.exec("ALTER TABLE bookings ADD COLUMN checked_in_by TEXT");
+  }
   return database;
 }
 
